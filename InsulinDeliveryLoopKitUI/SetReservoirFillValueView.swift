@@ -18,6 +18,7 @@ struct SetReservoirFillValueView: View {
     @ObservedObject var viewModel: WorkflowViewModel
 
     @State private var pickerSelection: Int
+    @State private var showingInsulinTypeSelection = false
 
     private let insulinQuantityFormatter = QuantityFormatter(for: .internationalUnit)
 
@@ -49,18 +50,25 @@ struct SetReservoirFillValueView: View {
                 }
             }
             RoundedCard() {
-                NavigationLink(
-                    destination: InsulinTypeSelection(
-                        initialValue: viewModel.insulinType,
-                        supportedInsulinTypes: viewModel.supportedInsulinTypes,
-                        isInitialSetup: true,
-                        didConfirm: viewModel.didChangeInsulinType
-                    )
-                ) {
+                Button {
+                    showingInsulinTypeSelection = true
+                } label: {
                     RoundedCardValueRow(
                         label: LocalizedString("Insulin Type", comment: "Text for confidence reminders navigation link"),
                         value: viewModel.insulinType?.brandName ?? "[Name]",
                         disclosure: true
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .sheet(isPresented: $showingInsulinTypeSelection) {
+                NavigationStack {
+                    InsulinTypeSelectionView(
+                        initialValue: viewModel.insulinType,
+                        supportedInsulinTypes: viewModel.supportedInsulinTypes,
+                        context: .setup,
+                        didConfirm: viewModel.didChangeInsulinType
                     )
                 }
             }
