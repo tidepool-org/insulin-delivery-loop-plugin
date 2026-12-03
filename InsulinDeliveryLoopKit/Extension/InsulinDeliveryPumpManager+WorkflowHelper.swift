@@ -48,7 +48,22 @@ extension InsulinDeliveryPumpManager: InsulinDeliveryPumpWorkflowHelper {
         resetPendingItems()
         pump.prepareForNewPump()
     }
-    
+
+    public func prepareForPumpReplacement(completion: @escaping (Error?) -> Void) {
+        logDelegateEvent()
+        // Same teardown as deleting the pump manager: suspend delivery and invalidate
+        // the key on the pump, then forget it locally.
+        pump.unpairPump { [weak self] result in
+            switch result {
+            case .success:
+                self?.prepareForNewPump()
+                completion(nil)
+            case .failure(let error):
+                completion(InsulinDeliveryPumpManagerError.commError(error))
+            }
+        }
+    }
+
     public func setOOBString(_ oobString: String) {
         pump.setOOBString(oobString)
     }

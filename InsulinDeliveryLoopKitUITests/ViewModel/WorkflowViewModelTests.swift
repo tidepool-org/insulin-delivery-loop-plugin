@@ -220,6 +220,31 @@ class WorkflowViewModelTests: XCTestCase {
         XCTAssertFalse(viewModel.isWorkflowCompleted)
     }
 
+    func testReplacePumpSelectedTearsDownPumpThenNavigatesToSelectPump() {
+        mockNavigator.screenStack = [.replaceParts]
+        let exp = expectation(description: #function)
+        var completionError: Error?
+        viewModel.replacePumpSelected { error in
+            completionError = error
+            exp.fulfill()
+        }
+
+        wait(for: [exp], timeout: 5)
+        XCTAssertNil(completionError)
+        XCTAssertEqual(mockNavigator.currentScreen, .selectPump)
+        XCTAssertEqual(viewModel.pumpSetupState, .advertising)
+    }
+
+    func testReplacePumpWithoutResetNavigatesToSelectPump() {
+        mockNavigator.screenStack = [.replaceParts]
+        viewModel.pumpSetupState = .connecting
+
+        viewModel.replacePumpWithoutReset()
+
+        XCTAssertEqual(mockNavigator.currentScreen, .selectPump)
+        XCTAssertEqual(viewModel.pumpSetupState, .advertising)
+    }
+
     func testReceivedReservoirIssue() throws {
         var trash = [AnyCancellable]()
         var receivedReservoirIssue = false

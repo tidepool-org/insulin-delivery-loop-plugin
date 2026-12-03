@@ -17,16 +17,18 @@ struct ReplaceComponentsView: View {
 
     @ObservedObject var viewModel: WorkflowViewModel
 
-    @State private var stoppingInsulinDelivery = false
-    @State private var unpairingPumpBase = false
-    
+    @State private var unpairingPump = false
+    @State private var alertIsPresented = false
+    @State private var error: Error?
+
     private var communicationInProgress: Bool {
-        stoppingInsulinDelivery || unpairingPumpBase
+        unpairingPump
     }
 
     var body: some View {
         replacePump
             .actionAreaInset(inlineAtAccessibilitySizes: true) { replaceButton }
+            .alert(isPresented: $alertIsPresented, content: { alert(error: error) })
             .navigationBarBackButtonHidden(communicationInProgress)
             .navigationBarTitleDisplayMode(.inline)
     }
@@ -57,11 +59,34 @@ struct ReplaceComponentsView: View {
     }
 
     private func replaceTapped() {
-        viewModel.replacePumpSelected()
+        unpairingPump = true
+        viewModel.replacePumpSelected { error in
+            unpairingPump = false
+            if let error {
+                self.error = error
+                alertIsPresented = true
+            }
+        }
     }
 
     private var replaceButtonText: String {
+        if unpairingPump {
+            return LocalizedString("Disconnecting Pump...", comment: "Button label while the current pump is being unpaired for replacement")
+        }
         return LocalizedString("Start Pump Replacement", comment: "Button label for replacing the selected system component")
+    }
+
+    private func alert(error: Error?) -> SwiftUI.Alert {
+        let explanation = LocalizedString("The pump could not be reset. You can continue replacing it, but the old pump will keep its pairing and must be reset before it can be used again.", comment: "Alert message when the current pump could not be unpaired for replacement")
+        let message = [error?.localizedDescription, explanation].compactMap { $0 }.joined(separator: "\n\n")
+        return Alert(
+            title: FrameworkLocalizedText("Failed to Disconnect Pump", comment: "Alert title when the current pump could not be unpaired for replacement"),
+            message: Text(message),
+            primaryButton: .destructive(FrameworkLocalizedText("Continue Without Reset", comment: "Alert button to replace the pump without resetting the current one")) {
+                viewModel.replacePumpWithoutReset()
+            },
+            secondaryButton: .cancel()
+        )
     }
 }
 

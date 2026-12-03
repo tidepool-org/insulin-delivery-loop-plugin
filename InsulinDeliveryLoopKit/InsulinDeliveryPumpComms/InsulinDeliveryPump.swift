@@ -23,6 +23,8 @@ public protocol InsulinDeliveryPumpComms: IDPumpComms {
     func configurePump(pumpConfiguration: PumpConfiguration,
                        initialConfiguration: Bool,
                        completion: @escaping ProcedureResultCompletion)
+    /// Suspends delivery if needed and invalidates the key on the pump.
+    func unpairPump(completion: @escaping ProcedureResultCompletion)
 }
 
 public class InsulinDeliveryPump: InsulinDeliveryService, InsulinDeliveryPumpComms {
