@@ -30,7 +30,10 @@ public protocol InsulinDeliveryPumpWorkflowHelper: AnyObject {
     func addPumpManagerStateObserver(_ observer: InsulinDeliveryPumpManagerStateObserver, queue: DispatchQueue)
     
     func prepareForNewPump()
-    
+
+    /// Tears down the current pump (as deleting the pump manager does) before setting up its replacement.
+    func prepareForPumpReplacement(completion: @escaping (Error?) -> Void)
+
     func setOOBString(_ oobString: String)
 
     func connectToPump(withIdentifier identifier: UUID, andSerialNumber serialNumber: String)

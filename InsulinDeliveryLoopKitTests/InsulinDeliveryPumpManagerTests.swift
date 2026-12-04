@@ -854,6 +854,17 @@ class InsulinDeliveryPumpManagerTests: XCTestCase {
         XCTAssertNil(pumpManager.replacementWorkflowState.pumpSetupState)
     }
 
+    func testReplacementWorkflowCompletedClearsEarlierCancel() {
+        pumpManager.replacementWorkflowCanceled()
+        XCTAssertTrue(pumpManager.replacementWorkflowState.isWorkflowIncomplete)
+
+        completeReplacementWorkflow()
+
+        XCTAssertFalse(pumpManager.replacementWorkflowState.wasWorkflowCanceled)
+        XCTAssertFalse(pumpManager.replacementWorkflowState.isWorkflowIncomplete)
+        XCTAssertEqual(pumpManager.replacementWorkflowState.lastPumpReplacementDate, now)
+    }
+
     func testBolusCanceledAnnunciation() {
         let testExpectation = expectation(description: #function)
         
@@ -2300,6 +2311,40 @@ extension InsulinDeliveryPumpManagerTests {
         pumpManager.prepareForNewPump()
         wait(for: [loggingExpectation!], timeout: 30)
         XCTAssertTrue(logEntryMessages.contains(where: { $0.contains("prepareForNewPump") }))
+    }
+
+    func testPrepareForPumpReplacementUnpairsThenPreparesForNewPump() {
+        let exp = expectation(description: #function)
+        var completionError: Error?
+        pumpManager.prepareForPumpReplacement { error in
+            completionError = error
+            exp.fulfill()
+        }
+
+        pump.respondToGetRemainingLifeTime()
+        waitOnThread()
+        pump.respondToInvalidateKey()
+        waitOnThread()
+
+        wait(for: [exp], timeout: 30)
+        waitOnThread()
+        XCTAssertNil(completionError)
+        XCTAssertTrue(logEntryMessages.contains(where: { $0.contains("prepareForNewPump") }))
+    }
+
+    func testPrepareForPumpReplacementFailsWhenPumpUnreachable() {
+        pumpIsConnected = false
+        let exp = expectation(description: #function)
+        var completionError: Error?
+        pumpManager.prepareForPumpReplacement { error in
+            completionError = error
+            exp.fulfill()
+        }
+
+        wait(for: [exp], timeout: 30)
+        waitOnThread()
+        XCTAssertNotNil(completionError)
+        XCTAssertFalse(logEntryMessages.contains(where: { $0.contains("prepareForNewPump") }))
     }
 }
 
