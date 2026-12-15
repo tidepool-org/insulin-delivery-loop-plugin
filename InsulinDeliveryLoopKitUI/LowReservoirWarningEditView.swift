@@ -100,31 +100,29 @@ struct LowReservoirWarningEditView: View {
     }
 
     private var content: some View {
-        VStack {
-            RoundedCardScrollView(title: LocalizedString("Low Reservoir", comment: "Title for low reservoir warning edit page")) {
-                if showInstructionalContent {
-                    instructionalContent
-                }
-                RoundedCard(footer: footerText) {
-                    ExpandableSetting(
-                        isEditing: .constant(true),
-                        leadingValueContent: {
-                            FrameworkLocalizedText("Low Reservoir Warning", comment: "Label for low reservoir warning row")
-                        },
-                        trailingValueContent: {
-                            Text(formatValue(selectedValue))
-                                .foregroundColor(.accentColor)
-                        },
-                        expandedContent: { picker }
-                    )
-                }
+        RoundedCardScrollView(title: LocalizedString("Low Reservoir", comment: "Title for low reservoir warning edit page")) {
+            if showInstructionalContent {
+                instructionalContent
             }
-            Spacer()
+            RoundedCard(footer: footerText) {
+                ExpandableSetting(
+                    isEditing: .constant(true),
+                    leadingValueContent: {
+                        FrameworkLocalizedText("Low Reservoir Warning", comment: "Label for low reservoir warning row")
+                    },
+                    trailingValueContent: {
+                        Text(formatValue(selectedValue))
+                            .foregroundColor(.accentColor)
+                    },
+                    expandedContent: { picker }
+                )
+            }
+        }
+        .actionAreaInset(inlineAtAccessibilitySizes: true) {
             Button(action: saveTapped) {
                 Text(saveButtonText)
-                    .actionButtonStyle()
-                    .padding()
             }
+            .buttonStyle(ActionButtonStyle())
             .disabled((!valueChanged && presentationMode == .settings) || isSaving)
         }
         .alert(LocalizedString("Failed to Save Low Reservoir Warning", comment: "Alert title when the pump rejects the low reservoir warning"),

@@ -364,10 +364,10 @@ struct SettingsView: View {
 
             NavigationLink(
                 destination:
-                    InsulinTypeSelection(
+                    InsulinTypeSelectionView(
                         initialValue: viewModel.insulinType,
                         supportedInsulinTypes: viewModel.supportedInsulinTypes,
-                        isInitialSetup: false,
+                        context: .activePump,
                         didConfirm: viewModel.didChangeInsulinType
                     )
             ) {

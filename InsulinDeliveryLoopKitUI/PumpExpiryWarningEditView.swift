@@ -96,20 +96,18 @@ struct PumpExpiryWarningEditView: View {
     }
 
     var content: some View {
-        VStack {
-            RoundedCardScrollView(title: LocalizedString("Pump Expiration", comment: "Title for pump expiry warning edit page")) {
-                if showInstructionalContent {
-                    instructionalContent
-                }
-                warningValueEditor
-                repeatReminderEditor
+        RoundedCardScrollView(title: LocalizedString("Pump Expiration", comment: "Title for pump expiry warning edit page")) {
+            if showInstructionalContent {
+                instructionalContent
             }
-            Spacer()
+            warningValueEditor
+            repeatReminderEditor
+        }
+        .actionAreaInset(inlineAtAccessibilitySizes: true) {
             Button(action: saveTapped) {
                 Text(saveButtonText)
-                    .actionButtonStyle()
-                    .padding()
             }
+            .buttonStyle(ActionButtonStyle())
             .disabled((!valueChanged && presentationMode == .settings) || isSaving)
         }
         .alert(LocalizedString("Failed to Save Pump Expiration Warning", comment: "Alert title when the pump rejects the pump expiration warning"),

@@ -345,7 +345,21 @@ class WorkflowViewModel: OnboardingWorkflowViewModel, ObservableObject {
         startInsulinDelivery(completion: completion)
     }
     
-    func replacePumpSelected() {
+    func replacePumpSelected(completion: @escaping (Error?) -> Void) {
+        pumpWorkflowHelper.prepareForPumpReplacement { [weak self] error in
+            DispatchQueue.main.async {
+                if error == nil {
+                    self?.reset()
+                    self?.navigator?.navigateTo(.selectPump)
+                }
+                completion(error)
+            }
+        }
+    }
+
+    /// Escape hatch when the current pump cannot be reached: forget it locally without
+    /// invalidating its key and move on to selecting the replacement.
+    func replacePumpWithoutReset() {
         prepareForNewPump()
         navigator?.navigateTo(.selectPump)
     }

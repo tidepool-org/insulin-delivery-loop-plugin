@@ -190,6 +190,7 @@ public struct InsulinDeliveryPumpManagerState: RawRepresentable, Equatable {
             let pumpSetupState: PumpSetupState? = nil
             return updatedWith(milestoneProgress: [],
                                pumpSetupState: pumpSetupState,
+                               wasWorkflowCanceled: false,
                                lastPumpReplacementDate: now(),
                                doesPumpNeedsReplacement: false)
         }

@@ -279,6 +279,24 @@ public class VirtualInsulinDeliveryPump: InsulinDeliveryPumpComms {
         completion(.success)
     }
 
+    public func unpairPump(completion: @escaping ProcedureResultCompletion) {
+        loggingDelegate?.logConnectionEvent()
+        guard isAuthenticated else {
+            completion(.success)
+            return
+        }
+        guard isConnected else {
+            completion(.failure(.disconnected))
+            return
+        }
+        scheduleTask(after: schedulerDelay) {
+            self.deviceInformation?.therapyControlState = .stop
+            self.status.suspendInsulinDelivery()
+            self.isAuthenticated = false
+            completion(.success)
+        }
+    }
+
     func reset() {
         deviceInformation = nil
         isAuthenticated = false

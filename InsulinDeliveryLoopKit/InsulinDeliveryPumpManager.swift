@@ -264,9 +264,22 @@ open class InsulinDeliveryPumpManager: PumpManager, InsulinDeliveryPumpDelegate 
     
     public var tidepoolSecurity: TidepoolSecurity?
 
-    // NOTE: Must only be updated on .main
-    public var pumpStatusHighlight: PumpStatusHighlight?
-    public var insulinDeliveryPumpStatusBadge: InsulinDeliveryPumpStatusBadge?
+    // Read by the HUD on .main while updated from pump comms threads; the lock prevents torn reads.
+    private struct StatusIndicators {
+        var highlight: PumpStatusHighlight?
+        var badge: InsulinDeliveryPumpStatusBadge?
+    }
+    private let lockedStatusIndicators = LoopKit.Locked(StatusIndicators())
+
+    public var pumpStatusHighlight: PumpStatusHighlight? {
+        get { lockedStatusIndicators.value.highlight }
+        set { lockedStatusIndicators.mutate { $0.highlight = newValue } }
+    }
+
+    public var insulinDeliveryPumpStatusBadge: InsulinDeliveryPumpStatusBadge? {
+        get { lockedStatusIndicators.value.badge }
+        set { lockedStatusIndicators.mutate { $0.badge = newValue } }
+    }
     
     @discardableResult private func mutateState(_ changes: (_ state: inout InsulinDeliveryPumpManagerState) -> Void) -> InsulinDeliveryPumpManagerState {
         return setStateWithResult({ state -> InsulinDeliveryPumpManagerState in
@@ -415,41 +428,45 @@ open class InsulinDeliveryPumpManager: PumpManager, InsulinDeliveryPumpDelegate 
     
     private func maybeUpdateStatusHighlight(oldState: InsulinDeliveryPumpManagerState? = nil, completion: (() -> Void)? = nil) {
         lookupLatestAnnunciation { [weak self] annunciationType in
-            guard let self else { return }
-            var shouldNotify: Bool
-            if let oldState = oldState, status(for: oldState) != status(for: state) {
-                shouldNotify = true
-            } else {
-                shouldNotify = false
-            }
-            let newStatusHighlight = Self.determinePumpStatusHighlight(state: state, latestAnnunciationType: annunciationType, isPumpConnected: isPumpConnected, now: dateGenerator)
-            let newStatusHighlightCopy = newStatusHighlight
-            let oldStatusHighlight = self.pumpStatusHighlight
-            if !newStatusHighlightCopy.isEqual(to: oldStatusHighlight) || annunciationType?.statusBadge != insulinDeliveryPumpStatusBadge {
-                pumpStatusHighlight = newStatusHighlightCopy
+            self?.applyStatusHighlight(annunciationType: annunciationType, oldState: oldState)
+            completion?()
+        }
+    }
+
+    private func applyStatusHighlight(annunciationType: AnnunciationType?, oldState: InsulinDeliveryPumpManagerState?) {
+        // Snapshot once so the notify decision, highlight, and reported old status agree
+        let state = self.state
+        var shouldNotify = oldState.map { status(for: $0) != status(for: state) } ?? false
+
+        let newStatusHighlight = Self.determinePumpStatusHighlight(state: state, latestAnnunciationType: annunciationType, isPumpConnected: isPumpConnected, now: dateGenerator)
+        let isClockOffset = self.isClockOffset
+
+        // Compare-and-set under the lock so a concurrent reader never sees a half-updated pair
+        lockedStatusIndicators.mutate { indicators in
+            if !newStatusHighlight.isEqual(to: indicators.highlight) || annunciationType?.statusBadge != indicators.badge {
+                indicators.highlight = newStatusHighlight
                 // Status badge should persist until replacement workflow, so unless `annunciationType` is nil (which
                 // means there are no outstanding, unretracted, annunciations) keep the badge persistent.
                 if annunciationType == nil || annunciationType?.statusBadge != nil {
                     // NOTE: if we ever have more than one type of badge, we may need to add a prioritization scheme
                     // here.  Right now there's only one, so last one wins.
-                    insulinDeliveryPumpStatusBadge = annunciationType?.statusBadge
+                    indicators.badge = annunciationType?.statusBadge
                 }
                 shouldNotify = true
             }
-            
-            if insulinDeliveryPumpStatusBadge == nil, isClockOffset {
-                insulinDeliveryPumpStatusBadge = .timeSyncNeeded
-                shouldNotify = true
-            }
-            
-            if state.shouldDisplayLifeCycleProgress {
-                shouldNotify = true
-            }
 
-            if shouldNotify {
-                self.notifyStatusObservers(oldStatus: self.status(for: oldState ?? self.state))
+            if indicators.badge == nil, isClockOffset {
+                indicators.badge = .timeSyncNeeded
+                shouldNotify = true
             }
-            completion?()
+        }
+
+        if state.shouldDisplayLifeCycleProgress {
+            shouldNotify = true
+        }
+
+        if shouldNotify {
+            notifyStatusObservers(oldStatus: status(for: oldState ?? state))
         }
     }
     
@@ -2357,9 +2374,8 @@ extension InsulinDeliveryPumpManager {
             return
         }
 
-        var updatedPumpConfiguration = pumpConfiguration
-        updatedPumpConfiguration.expiryWarningDuration = expiryWarningDuration
-        updatePumpConfiguration(updatedPumpConfiguration, relatedStateChanges: { state in
+        updatePumpConfiguration({ state in
+            state.pumpConfiguration.expiryWarningDuration = expiryWarningDuration
             state.expirationReminderTimeBeforeExpiration = expiryWarningDuration
         }) { result in
             if case .failure(let error) = result {
@@ -2395,9 +2411,8 @@ extension InsulinDeliveryPumpManager {
             return
         }
 
-        var updatedPumpConfiguration = pumpConfiguration
-        updatedPumpConfiguration.reservoirLevelWarningThresholdInUnits = lowReservoirWarningThresholdInUnits
-        updatePumpConfiguration(updatedPumpConfiguration, relatedStateChanges: { state in
+        updatePumpConfiguration({ state in
+            state.pumpConfiguration.reservoirLevelWarningThresholdInUnits = lowReservoirWarningThresholdInUnits
             state.lowReservoirWarningThresholdInUnits = lowReservoirWarningThresholdInUnits
         }) { result in
             if case .failure(let error) = result {
@@ -2416,23 +2431,23 @@ extension InsulinDeliveryPumpManager {
             return
         }
 
-        var updatedPumpConfiguration = pumpConfiguration
-        updatedPumpConfiguration.bolusMaximum = maxBolusInUnits
-        updatePumpConfiguration(updatedPumpConfiguration, completion: completion)
+        updatePumpConfiguration({ state in
+            state.pumpConfiguration.bolusMaximum = maxBolusInUnits
+        }, completion: completion)
     }
 
-    // the stored pump configuration is a cache of what the pump accepted, so it is only updated once the pump responds with success
-    private func updatePumpConfiguration(_ pumpConfiguration: PumpConfiguration,
-                                         relatedStateChanges: ((_ state: inout InsulinDeliveryPumpManagerState) -> Void)? = nil,
+    // the stored pump configuration is a cache of what the pump accepted, so the state changes are only applied once the pump responds with success
+    private func updatePumpConfiguration(_ changes: @escaping (_ state: inout InsulinDeliveryPumpManagerState) -> Void,
                                          completion: @escaping ProcedureResultCompletion)
     {
+        var proposedState = state
+        changes(&proposedState)
+        let pumpConfiguration = proposedState.pumpConfiguration
+
         pump.configurePump(pumpConfiguration: pumpConfiguration, initialConfiguration: false) { [weak self] result in
             switch result {
             case .success:
-                self?.mutateState { state in
-                    state.pumpConfiguration = pumpConfiguration
-                    relatedStateChanges?(&state)
-                }
+                self?.mutateState(changes)
             case .failure(let error):
                 self?.logErrorEvent("Pump rejected configuration \(pumpConfiguration): \(error)")
             }
