@@ -64,7 +64,13 @@ enum IDSScreen: Int {
     static var startOnboardingScreen: IDSScreen {
         return .selectPump
     }
-    
+
+    /// Screens first-run onboarding can open on. Loop must hold the pump manager before any of
+    /// them is shown, since the basal editor reports its save through the pump manager delegate.
+    var isOnboardingEntryScreen: Bool {
+        self == .basalRateScheduleEditorScreen || self == IDSScreen.startOnboardingScreen
+    }
+
     static var settingsScreen: IDSScreen {
         return .settings
     }
@@ -116,12 +122,15 @@ class IDSViewCoordinator: UINavigationController, PumpManagerOnboarding, Complet
                 if currentScreen.isMilestoneProgressScreen(workflowType: workflowType) {
                     storeMilestoneProgress()
                 }
-                if currentScreen == .startOnboardingScreen {
+                if currentScreen.isOnboardingEntryScreen, !didReportPumpManagerCreated {
+                    didReportPumpManagerCreated = true
                     pumpManagerOnboardingDelegate?.pumpManagerOnboarding(didCreatePumpManager: pumpManager)
                 }
             }
         }
     }
+
+    private var didReportPumpManagerCreated = false
 
     private func storeMilestoneProgress() {
         // used this approach to store milestones to be restored.
