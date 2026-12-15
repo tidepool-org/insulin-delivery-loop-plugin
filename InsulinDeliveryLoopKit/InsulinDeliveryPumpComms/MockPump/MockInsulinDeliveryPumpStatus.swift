@@ -60,6 +60,9 @@ public struct MockInsulinDeliveryPumpStatus {
     
     private var lastBolusID: BolusID = 0
 
+    // final status of the most recent bolus, so a late cancel still answers with that bolus's ID
+    private var lastBolusDeliveryStatus: BolusDeliveryStatus?
+
     public var initialReservoirLevel: Int {
         didSet {
             resetDeliveredInsulin()
@@ -272,21 +275,33 @@ public struct MockInsulinDeliveryPumpStatus {
     }
 
     mutating private func resetBolusDeliveryStatus() {
+        if activeBolusDeliveryStatus.id != nil {
+            lastBolusDeliveryStatus = activeBolusDeliveryStatus
+        }
         activeBolusUpdateHandler = nil
         activeBolusDeliveryStatus = .noActiveBolus
         self.bolus = nil
     }
 
+    // With no bolus in flight, answer with the last bolus; a pump that never bolused refuses like the real pump
+    private var lastBolusCancelResult: DeviceCommResult<BolusDeliveryStatus> {
+        guard let lastBolusDeliveryStatus else { return .failure(.procedureNotApplicable) }
+        return .success(lastBolusDeliveryStatus)
+    }
+
     mutating func cancelBolus(at now: Date = Date(), completion: @escaping (DeviceCommResult<BolusDeliveryStatus>) -> Void) {
         guard var bolus = bolus else {
+            completion(lastBolusCancelResult)
             return
         }
 
         if bolus.isFinished(at: now) {
+            // delivery already completed; report it, then answer with the completed bolus
             updateBolusDelivery(until: now)
-            completion(.success(activeBolusDeliveryStatus))
-            activeBolusDeliveryStatus = .noActiveBolus
-            return
+            if self.bolus == nil {
+                completion(lastBolusCancelResult)
+                return
+            }
         }
 
         bolus.cancel(at: now)

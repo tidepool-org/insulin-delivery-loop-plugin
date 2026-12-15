@@ -498,14 +498,19 @@ public class VirtualInsulinDeliveryPump: InsulinDeliveryPumpComms {
     public func cancelBolus(completion: @escaping BolusDeliveryStatusCompletion) {
         loggingDelegate?.logSendEvent()
 
-        var cancelledBolusStatus: BolusDeliveryStatus? = nil
+        // The status answers every cancel with a bolus that carries its ID, or refuses like the real pump
+        var cancelResult: DeviceCommResult<BolusDeliveryStatus> = .failure(.procedureNotApplicable)
         let response: ProcedureResultCompletion = { result in
             switch result {
             case .success:
-                completion(.success(cancelledBolusStatus ?? .noActiveBolus))
-                if let cancelledBolusStatus = cancelledBolusStatus {
+                completion(cancelResult)
+                if case .success(let cancelledBolusStatus) = cancelResult,
+                   cancelledBolusStatus.progressState == .canceled
+                {
                     self.loggingDelegate?.logReceiveEvent("Bolus cancelled")
                     self.issueBolusCanceledAnnunciation(bolusDeliveryStatus: cancelledBolusStatus)
+                } else {
+                    self.loggingDelegate?.logReceiveEvent("No bolus in progress to cancel")
                 }
             case .failure(let error):
                 completion(.failure(error))
@@ -516,12 +521,7 @@ public class VirtualInsulinDeliveryPump: InsulinDeliveryPumpComms {
             guard let self = self else { return }
 
             self.status.cancelBolus() { result in
-                switch result {
-                case .success(let bolusDeliveryStatus):
-                    cancelledBolusStatus = bolusDeliveryStatus
-                default:
-                    break
-                }
+                cancelResult = result
             }
         }
     }

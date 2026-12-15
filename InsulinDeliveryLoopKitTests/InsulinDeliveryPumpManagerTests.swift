@@ -1851,6 +1851,94 @@ class InsulinDeliveryPumpManagerTests: XCTestCase {
         XCTAssertFalse(pumpManager.state.finalizedDoses.isEmpty)
         XCTAssertEqual(pumpManager.state.finalizedDoses.first?.units, Double(basalDeliveredAfter - basalDeliveredBefore))
     }
+
+    // MARK: - Cancel bolus after the bolus finished on the pump (LOOP-5857)
+
+    /// A manager on the virtual pump whose bolus already finished on the pump, while the manager still believes it is in progress
+    private func makeManagerWithStaleFinishedBolus(bolusID: BolusID = 7, units: Double = 1) -> InsulinDeliveryPumpManager {
+        let startTime = now.addingTimeInterval(-.hours(1))
+        let finishedBolus = BolusDeliveryStatus(id: bolusID, progressState: .inProgress, type: .fast, insulinProgrammed: units, insulinDelivered: units, startTime: startTime)
+        var state = InsulinDeliveryPumpManagerState.forPreviewsAndTests
+        state.pumpState.activeBolusDeliveryStatus = finishedBolus
+        state.unfinalizedBoluses[bolusID] = UnfinalizedDose(decisionId: nil, bolusAmount: units, startTime: startTime, scheduledCertainty: .certain, automatic: true)
+
+        let virtualPump = VirtualInsulinDeliveryPump(status: MockInsulinDeliveryPumpStatus(pumpState: state.pumpState), schedulerDelay: 0)
+        let manager = InsulinDeliveryPumpManager(state: state, pump: virtualPump, dateGenerator: { self.now })
+        virtualPump.delegate = manager
+        return manager
+    }
+
+    func testCancelBolusAfterBolusFinishedOnPumpCompletesAndNextBolusGoesThrough() {
+        let manager = makeManagerWithStaleFinishedBolus()
+        guard case .inProgress(let staleDose) = manager.status.bolusState else {
+            XCTFail("expected the stale automatic bolus to look in progress, got \(manager.status.bolusState)")
+            return
+        }
+        XCTAssertEqual(staleDose.automatic, true)
+
+        var exp = expectation(description: "cancel")
+        manager.cancelBolus { result in
+            guard case .success(let dose) = result else {
+                XCTFail("expected success, got \(result)")
+                exp.fulfill()
+                return
+            }
+            XCTAssertEqual(dose?.type, .bolus)
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 1)
+        XCTAssertNil(manager.state.activeTransition)
+
+        // The meal bolus that follows the pre-check cancel still goes through
+        exp = expectation(description: "bolus")
+        manager.enactBolus(decisionId: nil, units: 1, activationType: .manualRecommendationAccepted) { error in
+            XCTAssertNil(error)
+            exp.fulfill()
+        }
+        wait(for: [exp], timeout: 1)
+        XCTAssertEqual(manager.state.unfinalizedBoluses.count, 2)
+    }
+
+    func testMockPumpStatusCancelBolusAfterDeliveryFinishedAnswersWithTheFinishedBolus() {
+        var status = MockInsulinDeliveryPumpStatus()
+        status.setBolus(1, at: now.addingTimeInterval(-.hours(1)))
+        let bolusID = status.activeBolusDeliveryStatus.id
+        XCTAssertNotNil(bolusID)
+        var reportedStatus: BolusDeliveryStatus?
+        status.activeBolusUpdateHandler = { reportedStatus = $0 }
+
+        var result: DeviceCommResult<BolusDeliveryStatus>?
+        status.cancelBolus(at: now) { result = $0 }
+
+        guard case .success(let finished)? = result else {
+            XCTFail("expected the finished bolus, got \(String(describing: result))")
+            return
+        }
+        XCTAssertEqual(finished.id, bolusID)
+        XCTAssertEqual(finished.progressState, .completed)
+        XCTAssertEqual(finished.insulinDelivered, 1)
+        XCTAssertEqual(reportedStatus?.progressState, .completed)
+        XCTAssertEqual(status.activeBolusDeliveryStatus, .noActiveBolus)
+
+        // Nothing is in flight any more, yet a repeat cancel still answers with that bolus's ID
+        status.cancelBolus(at: now) { result = $0 }
+        guard case .success(let repeated)? = result else {
+            XCTFail("expected the last bolus, got \(String(describing: result))")
+            return
+        }
+        XCTAssertEqual(repeated.id, bolusID)
+    }
+
+    func testMockPumpStatusCancelBolusWithoutAnyBolusIsRefused() {
+        var status = MockInsulinDeliveryPumpStatus()
+        var result: DeviceCommResult<BolusDeliveryStatus>?
+        status.cancelBolus(at: now) { result = $0 }
+
+        guard case .failure(.procedureNotApplicable)? = result else {
+            XCTFail("expected procedureNotApplicable, got \(String(describing: result))")
+            return
+        }
+    }
 }
 
 // MARK: pumpManagerStateObserverTests
