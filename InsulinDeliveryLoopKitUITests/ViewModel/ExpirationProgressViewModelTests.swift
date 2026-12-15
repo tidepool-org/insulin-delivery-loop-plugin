@@ -52,6 +52,23 @@ class ExpirationProgressViewModelTests: XCTestCase {
         XCTAssertEqual(.warning, ComponentLifecycleProgress(viewModel.expirationProgress)?.progressState)
         XCTAssertEqual(0.95, try XCTUnwrap(ComponentLifecycleProgress(viewModel.expirationProgress)).percentComplete, accuracy: 0.05)
     }
+
+    func testExpiredPumpNeedingReplacementIsCritical() throws {
+        // An expired pump is flagged as needing replacement (and so suspended); it must still show critical, not dimmed.
+        var state = makeExpiredPumpState(timeLeft: 0.0, now)
+        state.replacementWorkflowState.doesPumpNeedsReplacement = true
+        mockPublisher.state = state
+        XCTAssertEqual(ComponentLifecycleProgress(percentComplete: 1.0, progressState: .critical), ComponentLifecycleProgress(viewModel.expirationProgress))
+        XCTAssertEqual(.critical, viewModel.viewModel().expirationTimeColor)
+    }
+
+    func testNearExpiredPumpNeedingReplacementIsDimmed() throws {
+        var state = makeExpiredPumpState(timeLeft: .hours(1), now)
+        state.replacementWorkflowState.doesPumpNeedsReplacement = true
+        mockPublisher.state = state
+        XCTAssertEqual(.dimmed, ComponentLifecycleProgress(viewModel.expirationProgress)?.progressState)
+        XCTAssertEqual(.dimmed, viewModel.viewModel().expirationTimeColor)
+    }
 }
 
 extension ComponentLifecycleProgress {

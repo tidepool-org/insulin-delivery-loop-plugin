@@ -100,10 +100,11 @@ extension PumpExpirationProgressViewModel {
         timeUntilExpiration.map { ComponentLifecycleProgress(percentComplete: (1 - $0 / lifespan).clamped(to: 0...1), progressState: progressState) }
     }
     var progressState: DeviceLifecycleProgressState {
-        guard !isInsulinSuspended else { return .dimmed }
         switch timeUntilExpiration {
         case let x? where x <= 0:
             return .critical
+        case _ where isInsulinSuspended:
+            return .dimmed
         case let x? where x <= .hours(24):
             return .warning
         default:
@@ -191,12 +192,13 @@ extension PumpExpirationProgressViewModel {
         case critical, warning, normal, dimmed
     }
     var expirationTimeColor: ExpirationTimeColor {
-        guard !isInsulinSuspended else { return .dimmed }
-        switch expirationProgress?.progressState {
+        switch progressState {
         case .critical:
             return .critical
         case .warning:
             return .warning
+        case .dimmed:
+            return .dimmed
         default:
             return .normal
         }
