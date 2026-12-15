@@ -2351,13 +2351,22 @@ extension InsulinDeliveryPumpManager {
         pumpConfiguration.allowedExpiryWarningDurations
     }
 
-    public func updateExpiryWarningDuration(_ expiryWarningDuration: TimeInterval) {
+    public func updateExpiryWarningDuration(_ expiryWarningDuration: TimeInterval, completion: @escaping (Error?) -> Void = { _ in }) {
         guard self.expirationReminderTimeBeforeExpiration != expiryWarningDuration else {
+            completion(nil)
             return
         }
 
-        mutateState { state in
+        var updatedPumpConfiguration = pumpConfiguration
+        updatedPumpConfiguration.expiryWarningDuration = expiryWarningDuration
+        updatePumpConfiguration(updatedPumpConfiguration, relatedStateChanges: { state in
             state.expirationReminderTimeBeforeExpiration = expiryWarningDuration
+        }) { result in
+            if case .failure(let error) = result {
+                completion(error)
+            } else {
+                completion(nil)
+            }
         }
     }
 
@@ -2380,13 +2389,22 @@ extension InsulinDeliveryPumpManager {
         pumpConfiguration.allowedLowReservoirWarningThresholdsInUnits
     }
 
-    public func updateLowReservoirWarningThreshold(_ lowReservoirWarningThresholdInUnits: Int) {
+    public func updateLowReservoirWarningThreshold(_ lowReservoirWarningThresholdInUnits: Int, completion: @escaping (Error?) -> Void = { _ in }) {
         guard self.lowReservoirWarningThresholdInUnits != lowReservoirWarningThresholdInUnits else {
+            completion(nil)
             return
         }
-        
-        self.mutateState { state in
+
+        var updatedPumpConfiguration = pumpConfiguration
+        updatedPumpConfiguration.reservoirLevelWarningThresholdInUnits = lowReservoirWarningThresholdInUnits
+        updatePumpConfiguration(updatedPumpConfiguration, relatedStateChanges: { state in
             state.lowReservoirWarningThresholdInUnits = lowReservoirWarningThresholdInUnits
+        }) { result in
+            if case .failure(let error) = result {
+                completion(error)
+            } else {
+                completion(nil)
+            }
         }
     }
 
@@ -2403,13 +2421,23 @@ extension InsulinDeliveryPumpManager {
         updatePumpConfiguration(updatedPumpConfiguration, completion: completion)
     }
 
-    private func updatePumpConfiguration(_ pumpConfiguration: PumpConfiguration, completion: @escaping ProcedureResultCompletion) {
-        logDelegateEvent("Pump configuration is managed by the pump manager.")
-        mutateState { state in
-            state.pumpConfiguration = pumpConfiguration
+    // the stored pump configuration is a cache of what the pump accepted, so it is only updated once the pump responds with success
+    private func updatePumpConfiguration(_ pumpConfiguration: PumpConfiguration,
+                                         relatedStateChanges: ((_ state: inout InsulinDeliveryPumpManagerState) -> Void)? = nil,
+                                         completion: @escaping ProcedureResultCompletion)
+    {
+        pump.configurePump(pumpConfiguration: pumpConfiguration, initialConfiguration: false) { [weak self] result in
+            switch result {
+            case .success:
+                self?.mutateState { state in
+                    state.pumpConfiguration = pumpConfiguration
+                    relatedStateChanges?(&state)
+                }
+            case .failure(let error):
+                self?.logErrorEvent("Pump rejected configuration \(pumpConfiguration): \(error)")
+            }
+            completion(result)
         }
-        pumpDidCompleteConfiguration(pump)
-        completion(.success)
     }
 }
 

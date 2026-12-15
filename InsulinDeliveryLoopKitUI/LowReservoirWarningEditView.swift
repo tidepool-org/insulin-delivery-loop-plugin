@@ -20,6 +20,8 @@ struct LowReservoirWarningEditView: View {
     }
 
     @State private var selectedValue: Int
+    @State private var isSaving = false
+    @State private var saveErrorMessage: String?
 
     private let initialValue: Int
 
@@ -27,7 +29,7 @@ struct LowReservoirWarningEditView: View {
     let insulinQuantityFormatter: QuantityFormatter
     let presentationMode: PresentationMode
     let showInstructionalContent: Bool
-    let onSave: ((_ selectedValue: Int) -> Void)?
+    let onSave: SettingsViewModel.LowReservoirSaveCompletion?
     let onPause: (() -> Void)?
     let onFinish: (() -> Void)?
 
@@ -36,7 +38,7 @@ struct LowReservoirWarningEditView: View {
          insulinQuantityFormatter: QuantityFormatter,
          presentationMode: PresentationMode = .settings,
          showInstructionalContent: Bool,
-         onSave: ((_ selectedValue: Int) -> Void)? = nil,
+         onSave: SettingsViewModel.LowReservoirSaveCompletion? = nil,
          onPause: (() -> Void)? = nil,
          onFinish: (() -> Void)? = nil)
     {
@@ -81,7 +83,7 @@ struct LowReservoirWarningEditView: View {
 
     private var pauseButton: some View {
         Button(action: {
-            onSave?(selectedValue)
+            onSave?(selectedValue) { _ in }
             onPause?()
         }) {
             FrameworkLocalizedText("Close", comment: "Button title for suspending onboarding on LowReservoirWarningEditView")
@@ -123,8 +125,17 @@ struct LowReservoirWarningEditView: View {
                     .actionButtonStyle()
                     .padding()
             }
-            .disabled(!valueChanged && presentationMode == .settings)
+            .disabled((!valueChanged && presentationMode == .settings) || isSaving)
         }
+        .alert(LocalizedString("Failed to Save Low Reservoir Warning", comment: "Alert title when the pump rejects the low reservoir warning"),
+               isPresented: saveErrorIsPresented,
+               presenting: saveErrorMessage,
+               actions: { _ in },
+               message: { Text($0) })
+    }
+
+    private var saveErrorIsPresented: Binding<Bool> {
+        Binding(get: { saveErrorMessage != nil }, set: { if !$0 { saveErrorMessage = nil } })
     }
 
     private var instructionalContent: some View {
@@ -168,11 +179,22 @@ struct LowReservoirWarningEditView: View {
         }
     }
 
+    // stay on this screen until the pump accepts the new threshold
     private func saveTapped() {
-        if valueChanged {
-            onSave?(selectedValue)
+        guard valueChanged, let onSave else {
+            onFinish?()
+            return
         }
-        self.onFinish?()
+
+        isSaving = true
+        onSave(selectedValue) { error in
+            isSaving = false
+            if let error {
+                saveErrorMessage = (error as? LocalizedError)?.message ?? error.localizedDescription
+            } else {
+                onFinish?()
+            }
+        }
     }
 
     private var valueChanged: Bool {

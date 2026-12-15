@@ -185,6 +185,7 @@ class InsulinDeliveryPumpManagerTests: XCTestCase {
 
         // Update expiration warning threshold to 15 days
         pumpManager.updateExpiryWarningDuration(.days(15))
+        XCTAssertEqual(pumpManager.pumpConfiguration.expiryWarningDuration, .days(15))
 
         // Update reservoir reading below threshold
         alertExpectation = expectation(description: "expiration reminder alert fired")
@@ -210,6 +211,49 @@ class InsulinDeliveryPumpManagerTests: XCTestCase {
         pumpManager.updateLowReservoirWarningThreshold(reservoirLowThreshold)
 
         XCTAssertEqual(pumpManager.state.lowReservoirWarningThresholdInUnits, 40)
+        XCTAssertEqual(pumpManager.pumpConfiguration.reservoirLevelWarningThresholdInUnits, 40)
+    }
+
+    func testUpdateNotificationSettingsConfiguresDemoPump() {
+        let mockPumpManager = MockInsulinDeliveryPumpManager(state: .forPreviewsAndTests)
+        XCTAssertEqual(mockPumpManager.virtualPump.status.pumpConfiguration.reservoirLevelWarningThresholdInUnits, 20)
+        XCTAssertEqual(mockPumpManager.virtualPump.status.pumpConfiguration.expiryWarningDuration, .days(1))
+
+        mockPumpManager.updateLowReservoirWarningThreshold(30)
+        mockPumpManager.updateExpiryWarningDuration(.days(2))
+
+        // the demo pump responds after its simulated comms delay
+        let demoPumpConfigured = expectation(for: NSPredicate { _, _ in
+            mockPumpManager.virtualPump.status.pumpConfiguration.reservoirLevelWarningThresholdInUnits == 30 &&
+            mockPumpManager.virtualPump.status.pumpConfiguration.expiryWarningDuration == .days(2)
+        }, evaluatedWith: nil)
+        wait(for: [demoPumpConfigured], timeout: VirtualInsulinDeliveryPump.defaultSchedulerTimeDelay + 3)
+        XCTAssertEqual(mockPumpManager.lowReservoirWarningThresholdInUnits, 30)
+        XCTAssertEqual(mockPumpManager.expirationReminderTimeBeforeExpiration, .days(2))
+    }
+
+    func testUpdateNotificationSettingsNotStoredWhenDemoPumpRejects() {
+        let mockPumpManager = MockInsulinDeliveryPumpManager(state: .forPreviewsAndTests)
+        mockPumpManager.virtualPump.isConnected = false
+
+        let lowReservoirRejected = expectation(description: "low reservoir warning rejected")
+        mockPumpManager.updateLowReservoirWarningThreshold(30) { error in
+            XCTAssertNotNil(error)
+            lowReservoirRejected.fulfill()
+        }
+        let expiryRejected = expectation(description: "expiry warning rejected")
+        mockPumpManager.updateExpiryWarningDuration(.days(2)) { error in
+            XCTAssertNotNil(error)
+            expiryRejected.fulfill()
+        }
+        wait(for: [lowReservoirRejected, expiryRejected], timeout: expectationTimeout)
+
+        XCTAssertEqual(mockPumpManager.lowReservoirWarningThresholdInUnits, 20)
+        XCTAssertEqual(mockPumpManager.pumpConfiguration.reservoirLevelWarningThresholdInUnits, 20)
+        XCTAssertEqual(mockPumpManager.expirationReminderTimeBeforeExpiration, .days(1))
+        XCTAssertEqual(mockPumpManager.pumpConfiguration.expiryWarningDuration, .days(1))
+        XCTAssertEqual(mockPumpManager.virtualPump.status.pumpConfiguration.reservoirLevelWarningThresholdInUnits, 20)
+        XCTAssertEqual(mockPumpManager.virtualPump.status.pumpConfiguration.expiryWarningDuration, .days(1))
     }
 
     func testIsSuspended() {

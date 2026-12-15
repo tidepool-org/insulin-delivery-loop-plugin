@@ -34,7 +34,7 @@ struct NotificationSettingsView: View {
 
     var onSaveExpiryWarningDuration: SettingsViewModel.ExpirySaveCompletion?
 
-    var onSaveLowReservoirWarning: ((_ selectedValue: Int) -> Void)?
+    var onSaveLowReservoirWarning: SettingsViewModel.LowReservoirSaveCompletion?
 
     init(expiryWarningDuration: TimeInterval,
          allowedExpiryWarningDurations: [TimeInterval],
@@ -43,7 +43,7 @@ struct NotificationSettingsView: View {
          allowedLowReservoirWarningThresholdsInUnits: [Int],
          insulinQuantityFormatter: QuantityFormatter,
          onSaveExpiryWarningDuration: SettingsViewModel.ExpirySaveCompletion? = nil,
-         onSaveLowReservoirWarning: ((_ selectedValue: Int) -> Void)? = nil)
+         onSaveLowReservoirWarning: SettingsViewModel.LowReservoirSaveCompletion? = nil)
     {
         self.expiryWarningDuration = expiryWarningDuration
         self.allowedExpiryWarningDurations = allowedExpiryWarningDurations
