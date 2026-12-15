@@ -19,6 +19,8 @@ struct PumpExpiryWarningEditView: View {
     
     @State private var selectedValue: TimeInterval
     @State private var expiryReminderRepeat: ExpiryReminderRepeat
+    @State private var isSaving = false
+    @State private var saveErrorMessage: String?
 
     private let initialValue: (TimeInterval, ExpiryReminderRepeat)
     let timeFormatter: DateComponentsFormatter
@@ -77,7 +79,7 @@ struct PumpExpiryWarningEditView: View {
 
     private var pauseButton: some View {
         Button(action: {
-            onSave?(selectedValue, expiryReminderRepeat)
+            onSave?(selectedValue, expiryReminderRepeat) { _ in }
             onPause?()
         }) {
             FrameworkLocalizedText("Close", comment: "Button title for suspending onboarding during pump expiry warning edit")
@@ -106,8 +108,17 @@ struct PumpExpiryWarningEditView: View {
                 Text(saveButtonText)
             }
             .buttonStyle(ActionButtonStyle())
-            .disabled(!valueChanged && presentationMode == .settings)
+            .disabled((!valueChanged && presentationMode == .settings) || isSaving)
         }
+        .alert(LocalizedString("Failed to Save Pump Expiration Warning", comment: "Alert title when the pump rejects the pump expiration warning"),
+               isPresented: saveErrorIsPresented,
+               presenting: saveErrorMessage,
+               actions: { _ in },
+               message: { Text($0) })
+    }
+
+    private var saveErrorIsPresented: Binding<Bool> {
+        Binding(get: { saveErrorMessage != nil }, set: { if !$0 { saveErrorMessage = nil } })
     }
 
     private var instructionalContent: some View {
@@ -193,15 +204,22 @@ struct PumpExpiryWarningEditView: View {
         }
     }
 
+    // stay on this screen until the pump accepts the new warning
     private func saveTapped() {
-        if valueChanged {
-            // Presentation of an expiration alert that is associated with changing this value may impact
-            // dismissal of the dialog, so we delay a bit. 
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                onSave?(selectedValue, expiryReminderRepeat)
+        guard valueChanged, let onSave else {
+            onFinish?()
+            return
+        }
+
+        isSaving = true
+        onSave(selectedValue, expiryReminderRepeat) { error in
+            isSaving = false
+            if let error {
+                saveErrorMessage = (error as? LocalizedError)?.message ?? error.localizedDescription
+            } else {
+                onFinish?()
             }
         }
-        self.onFinish?()
     }
 
     private var valueChanged: Bool {

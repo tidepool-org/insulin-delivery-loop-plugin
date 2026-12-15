@@ -65,22 +65,30 @@ class SettingsViewModel: ObservableObject {
     @Published var expiryWarningDuration: TimeInterval
 
     typealias ExpiryReminderRepeat = InsulinDeliveryPumpManagerState.NotificationSettingsState.ExpiryReminderRepeat
-    typealias ExpirySaveCompletion = (_ duration: TimeInterval, _ expiryReminderRepeat: ExpiryReminderRepeat) -> Void
+    typealias ExpirySaveCompletion = (_ duration: TimeInterval, _ expiryReminderRepeat: ExpiryReminderRepeat, _ completion: @escaping (_ error: Error?) -> Void) -> Void
+    typealias LowReservoirSaveCompletion = (_ threshold: Int, _ completion: @escaping (_ error: Error?) -> Void) -> Void
 
     var expiryReminderRepeat: ExpiryReminderRepeat {
         didSet {
             pumpManager.expiryReminderRepeat = expiryReminderRepeat
         }
     }
-    
+
     var allowedExpiryWarningDurations: [TimeInterval] {
         pumpManager.allowedExpiryWarningDurations
     }
 
-    func saveExpiryWarningDuration(duration: TimeInterval, expiryReminderRepeat: ExpiryReminderRepeat) {
-        pumpManager.updateExpiryWarningDuration(duration)
-        self.expiryWarningDuration = duration
-        self.expiryReminderRepeat = expiryReminderRepeat
+    // the warning is only stored once the pump accepts it, so the repeat setting waits for the same outcome
+    func saveExpiryWarningDuration(duration: TimeInterval, expiryReminderRepeat: ExpiryReminderRepeat, completion: @escaping (Error?) -> Void) {
+        pumpManager.updateExpiryWarningDuration(duration) { [weak self] error in
+            DispatchQueue.main.async {
+                if error == nil {
+                    self?.expiryWarningDuration = duration
+                    self?.expiryReminderRepeat = expiryReminderRepeat
+                }
+                completion(error)
+            }
+        }
     }
 
     @Published var lowReservoirWarningThresholdInUnits: Int
@@ -89,9 +97,15 @@ class SettingsViewModel: ObservableObject {
         pumpManager.allowedLowReservoirWarningThresholdsInUnits
     }
 
-    func saveLowReservoirWarningThreshold(threshold: Int) {
-        pumpManager.updateLowReservoirWarningThreshold(threshold)
-        self.lowReservoirWarningThresholdInUnits = threshold
+    func saveLowReservoirWarningThreshold(threshold: Int, completion: @escaping (Error?) -> Void) {
+        pumpManager.updateLowReservoirWarningThreshold(threshold) { [weak self] error in
+            DispatchQueue.main.async {
+                if error == nil {
+                    self?.lowReservoirWarningThresholdInUnits = threshold
+                }
+                completion(error)
+            }
+        }
     }
     
     @Published var descriptiveTextTitle: String?
