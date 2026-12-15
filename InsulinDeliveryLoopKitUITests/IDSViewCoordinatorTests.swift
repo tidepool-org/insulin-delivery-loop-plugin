@@ -25,7 +25,8 @@ class IDSViewCoordinatorTests: XCTestCase {
                                                       loopStatusColorPalette: StateColorPalette(unknown: .gray, normal: .blue, warning: .orange, error: .red),
                                                       chartColorPalette: ChartColorPalette(axisLine: .black, axisLabel: .black, grid: .gray, presetTint: .systemIndigo, glucoseTint: .purple, insulinTint: .orange, carbTint: .green))
     private var viewCoordinator: IDSViewCoordinator!
-    private var didCreatePumpManager = false
+    private var didCreatePumpManager: Bool { didCreatePumpManagerCount > 0 }
+    private var didCreatePumpManagerCount = 0
     private var didOnboardPumpManager = false
     
     private var securityManagerTestingDelegate = SecurityManagerTestingDelegate()
@@ -104,7 +105,31 @@ class IDSViewCoordinatorTests: XCTestCase {
         viewCoordinator.viewWillAppear(false)
         XCTAssertTrue(didCreatePumpManager)
     }
-    
+
+    func testStartOnboardingWithUnsupportedBasalRateReportsPumpManagerCreated() throws {
+        setUpViewCoordinator()
+        let unsupportedRate = 0.125
+        XCTAssertFalse(InsulinDeliveryPumpManager.supportedBasalRates.contains(unsupportedRate))
+        viewCoordinator.basalSchedule = BasalRateSchedule(dailyItems: [RepeatingScheduleValue(startTime: 0, value: unsupportedRate)])
+        XCTAssertFalse(didCreatePumpManager)
+
+        viewCoordinator.viewWillAppear(false)
+
+        // Loop must hold the pump manager before the basal editor saves through its delegate
+        XCTAssertEqual(viewCoordinator.screenStack, [.basalRateScheduleEditorScreen])
+        XCTAssertTrue(didCreatePumpManager)
+    }
+
+    func testPumpManagerCreatedIsReportedOnce() throws {
+        setUpViewCoordinator()
+        viewCoordinator.basalSchedule = BasalRateSchedule(dailyItems: [RepeatingScheduleValue(startTime: 0, value: 0.125)])
+        viewCoordinator.viewWillAppear(false)
+        XCTAssertEqual(didCreatePumpManagerCount, 1)
+
+        viewCoordinator.navigateTo(.startOnboardingScreen)
+        XCTAssertEqual(didCreatePumpManagerCount, 1)
+    }
+
     func testViewControllerForScreenSetupFlow() throws {
         setUpViewCoordinator()
         viewCoordinator.navigateTo(.selectPump)
@@ -165,7 +190,7 @@ class IDSViewCoordinatorTests: XCTestCase {
 
 extension IDSViewCoordinatorTests: PumpManagerOnboardingDelegate {
     func pumpManagerOnboarding(didCreatePumpManager pumpManager: PumpManagerUI) {
-        didCreatePumpManager = true
+        didCreatePumpManagerCount += 1
     }
     
     func pumpManagerOnboarding(didOnboardPumpManager pumpManager: PumpManagerUI) {
