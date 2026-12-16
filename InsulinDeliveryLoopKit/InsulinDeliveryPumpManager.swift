@@ -2197,6 +2197,10 @@ extension InsulinDeliveryPumpManager: AlertIssuer {
             return
         }
 
+        if alertIdentifier == timeZoneChangedAlertIdentifier.alertIdentifier {
+            return
+        }
+
         if PumpExpiresSoonAnnunciation.alertIdentifierComponents(alertIdentifier)?.type == PumpExpiresSoonAnnunciation.type {
             // Schedule any repeating expiration reminder alerts
             scheduleRepeatedPumpExpirationReminderAlert()
